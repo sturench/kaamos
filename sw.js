@@ -1,5 +1,5 @@
 // Service worker: precache everything, then serve from cache (works with no network).
-const CACHE = 'rnc-20261220-084043';
+const CACHE = 'rnc-20261224-091339';
 const FILES = ["./", "index.html", "style.css", "app.js", "content.enc.json", "manifest.webmanifest", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener('install', e => {

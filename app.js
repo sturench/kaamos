@@ -1,6 +1,6 @@
 'use strict';
 // The Red Nose Case: offline two-phone puzzle app. No network needed after the first load.
-const BUILD = '20261220-084043';
+const BUILD = '20261224-091339';
 const LS = 'rnc.state.v1';
 const ALPHA = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // no 0/O, no 1/I
 const NAME = { joseph: 'Joseph', piper: 'Piper' };
@@ -107,7 +107,7 @@ function tabs(on) {
 function viewLocked(err) {
   return `<section class="lock">${header()}<div class="bignose"></div>
     <h1>The case is sealed</h1>
-    <p class="muted">Wait for the Inspector. When he says the words, type them here.</p>
+    <p class="muted">Wait for the Inspector. When the Inspector says the words, type them here.</p>
     <form id="unlockf">${field('phrase', 'placeholder="The Inspector\'s words" aria-label="Start phrase"')}
       <button id="unlockb">Open the case</button><p class="msg bad" id="lockmsg">${esc(err || '')}</p></form>
     ${standalone() ? '' : `<div class="card tip"><b>Before the trip:</b> add this to your Home Screen and open it from there once, while you still have internet. After that it works with no signal.<br>
@@ -174,7 +174,7 @@ function viewDoor(d) {
 function viewCode() {
   return `${header()}<h2>Codes</h2><p>Type any code here:</p>
     <ul><li>a 4-letter <b>sync code</b> from the other phone, to mark that door solved here too;</li><li>any other number you've found.</li></ul>
-    <form id="codef">${field('codein', 'class="code" maxlength="8" placeholder="····" aria-label="Code"')}<button>Enter code</button><p class="msg" id="codemsg"></p></form>
+    <form id="codef">${field('codein', 'class="code" maxlength="30" placeholder="····" aria-label="Code"')}<button>Enter code</button><p class="msg" id="codemsg"></p></form>
     <p class="muted" style="font-size:15px">Sync codes never use 0, O, 1 or I.</p>${tabs('code')}`;
 }
 function viewEvidence() {
@@ -183,11 +183,11 @@ function viewEvidence() {
   return `${header()}<h2>Evidence</h2>${got.length + ex.length ? ex.concat(got).join('') : '<p class="muted">Nothing yet. Open a door.</p>'}${tabs('evidence')}`;
 }
 function viewAccuse() {
-  if (!finaleReady()) return viewHome();
+  if (!finaleReady() && !S.finale) return viewHome();
   if (S.finale) return `${header()}<div class="kicker">The confession</div><div class="card red confession">${S.finale}</div>
     <button class="ghost" data-go="#/">Back to the doors</button>${tabs()}`;
-  const a = S.accuse;
-  if (!ui.ready) {
+  const a = S.accuse, sub = a.submitted;
+  if (!sub) {
     return `${header()}<h2>Make your accusation</h2>${C.finale.intro}
       <form id="accf"><label for="who">WHO killed Rudolph?</label><textarea id="who" data-acc="who">${esc(a.who)}</textarea>
       <label for="why">WHY?</label><textarea id="why" data-acc="why">${esc(a.why)}</textarea>
@@ -195,8 +195,8 @@ function viewAccuse() {
       <button>We're sure</button><p class="msg bad" id="accmsg"></p></form>${tabs()}`;
   }
   return `${header()}<div class="kicker">Your accusation</div>
-    <div class="card red"><p class="accused">WHO: ${esc(a.who)}</p><p class="accused">WHY: ${esc(a.why)}</p><p class="accused">WHERE: ${esc(a.where)}</p></div>
-    <h2>Read it aloud to the Inspector.</h2><p class="muted">Then hand him this phone.</p>
+    <div class="card red"><p class="accused">WHO: ${esc(sub.who)}</p><p class="accused">WHY: ${esc(sub.why)}</p><p class="accused">WHERE: ${esc(sub.where)}</p></div>
+    <h2>Read it aloud to the Inspector.</h2><p class="muted">Then hand this phone to the Inspector, or type the Inspector's words in <b>Codes</b>.</p>
     <form id="finf"><label for="finin">For the Inspector only</label>${field('finin', 'placeholder="The Inspector\'s words"')}<button>Close the case</button><p class="msg bad" id="finmsg"></p></form>
     <button class="quiet" data-edit>Change our accusation</button>${tabs()}`;
 }
@@ -236,6 +236,7 @@ function render() {
   else { v = 'home'; app.innerHTML = viewHome(); }
   document.body.dataset.view = v;
   fitGrids();
+  if (v === 'accuse' && ui.justClosed) { ui.justClosed = false; stagger(); }  // slow line-by-line reveal, first time only
   if (!ui.keepScroll) window.scrollTo(0, 0);
   ui.keepScroll = false;
 }
@@ -292,17 +293,36 @@ async function onSubmit(e) {
       if (!solved(hit.id)) markSolved(hit.id, 'partner'); else toast('Already solved here.');
       go('#/door/' + hit.id);
     } else if (cs) { msg.className = 'msg near'; msg.textContent = `That's a countersign. ${NAME[cs.who]} types it inside door ${cs.id}.`; }
-    else { log('code', `Unknown code tried: ${v}`); msg.className = 'msg bad'; msg.textContent = 'Nothing happens. Check the code.'; }
+    else {
+      msg.className = 'msg'; msg.textContent = '…';
+      const conf = v.length > 4 ? await tryFinale(raw) : null;  // the Inspector's finale phrase also works here
+      if (conf) {
+        if (S.finale || finaleReady() || S.accuse.submitted) return closeCase(raw, conf);
+        log('code', 'Finale phrase typed before the accusation');
+        msg.className = 'msg near'; msg.textContent = 'The Inspector needs your accusation first.'; return;
+      }
+      log('code', `Unknown code tried: ${v}`); msg.className = 'msg bad'; msg.textContent = 'Nothing happens. Check the code.';
+    }
   } else if (f === 'accf') {
     const a = S.accuse;
-    if (!a.who.trim() || !a.why.trim() || !a.where.trim()) { $('#accmsg').textContent = 'Fill in all three: WHO, WHY and WHERE.'; return; }
-    log('accuse', `WHO: ${a.who} | WHY: ${a.why} | WHERE: ${a.where}`); ui.ready = true; render();
+    for (const k of ['who', 'why', 'where']) a[k] = $('#' + k).value;  // read the boxes directly, not only the typed events
+    if (!a.who.trim() || !a.why.trim() || !a.where.trim()) { save(); $('#accmsg').textContent = 'Fill in all three: WHO, WHY and WHERE.'; return; }
+    a.submitted = { who: a.who.trim(), why: a.why.trim(), where: a.where.trim(), at: Date.now() };
+    log('accuse', `WHO: ${a.who} | WHY: ${a.why} | WHERE: ${a.where}`); render();
   } else if (f === 'finf') {
     const v = $('#finin').value, msg = $('#finmsg');
+    if (!norm(v)) { msg.textContent = "Type the Inspector's words first."; return; }
     msg.textContent = '…';
-    try { S.finale = (await openBox(C.finale.box, v)).confession; log('finale', 'Case closed'); render(); stagger(); }
-    catch (err) { msg.textContent = 'The Inspector shakes his head. Not yet.'; }
+    if (!(await closeCase(v))) msg.textContent = 'Those aren\'t the words. The case stays open.';
   }
+}
+// the finale phrase works in the Inspector box and in Codes; returns false if it's the wrong phrase
+async function tryFinale(v) { try { return (await openBox(C.finale.box, v)).confession; } catch (e) { return null; } }
+async function closeCase(v, confession) {
+  confession = confession || await tryFinale(v);
+  if (!confession) return false;
+  if (!S.finale) { S.finale = confession; log('finale', 'Case closed'); }
+  ui.justClosed = true; go('#/accuse'); return true;
 }
 function stagger() { document.querySelectorAll('.confession p').forEach((p, i) => { p.style.animationDelay = (i * 1.5) + 's'; }); }
 
@@ -326,7 +346,7 @@ async function onClick(e) {
     }
     return;
   }
-  if (ds.edit !== undefined) { ui.ready = false; return render(); }
+  if (ds.edit !== undefined) { S.accuse.submitted = null; save(); return render(); }
   if (ds.gm) return gmAction(ds.gm, ds.id);
 }
 function titleTap() {
@@ -376,6 +396,5 @@ async function boot() {
     try { await unlock(S.phrase); } catch (e) { ui.lockErr = 'The case file has changed. Ask the Inspector for the words again.'; }
   }
   render();
-  if (S.finale && location.hash === '#/accuse') stagger();
 }
 boot();
