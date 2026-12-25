@@ -1,6 +1,6 @@
 'use strict';
 // The Red Nose Case: offline two-phone puzzle app. No network needed after the first load.
-const BUILD = '20261224-091339';
+const BUILD = '20261225-083252';
 const LS = 'rnc.state.v1';
 const ALPHA = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // no 0/O, no 1/I
 const NAME = { joseph: 'Joseph', piper: 'Piper' };
@@ -75,7 +75,11 @@ function kindLabel(d) {
   if (d.who !== 'both') return `${NAME[d.who]}'s solo door`;
   return (d.bonus ? 'Bonus · ' : '') + (isSplit(d) ? 'Split: you each hold half' : 'Shared: either of you can solve');
 }
-const needs = d => d.prereqs.filter(p => !solved(p)).join(', ');
+// "door 3", "doors 2J and 2P", "doors 1, 2 and 3"
+function needs(d) {
+  const ids = d.prereqs.filter(p => !solved(p));
+  return (ids.length > 1 ? 'doors ' : 'door ') + (ids.length > 1 ? ids.slice(0, -1).join(', ') + ' and ' + ids[ids.length - 1] : ids[0] || '');
+}
 
 // ---------- UI helpers ----------
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(ui.tt); ui.tt = setTimeout(() => t.classList.remove('on'), 2800); }
@@ -123,7 +127,7 @@ function viewRole() {
 function doorTile(d) {
   const st = doorStatus(d);
   const sub = {
-    solved: 'Solved ✓', locked: `Locked: needs door ${needs(d)}`, counter: `${NAME[d.who]}'s door: countersign available`,
+    solved: 'Solved ✓', locked: `Locked: needs ${needs(d)}`, counter: `${NAME[d.who]}'s door: countersign available`,
     needcs: `Answer right: now get ${NAME[other(S.role)]}'s countersign`, open: kindLabel(d),
   }[st];
   return `<button class="door ${st}" data-door="${d.id}">
@@ -142,7 +146,7 @@ function viewDoor(d) {
   ui.lastDoor = d.id;
   let h = `${header()}<button class="quiet small" data-go="#/">← All doors</button>
     <div class="kicker" style="margin-top:12px">Door ${esc(d.id)} · ${esc(kindLabel(d))}</div><h2>${esc(d.title)}</h2>`;
-  if (st === 'locked') return h + `<p class="muted">Locked. Solve door ${needs(d)} first.</p>${tabs()}`;
+  if (st === 'locked') return h + `<p class="muted">Locked. Solve ${needs(d)} first.</p>${tabs()}`;
   if (st === 'counter') {
     const [he, his] = pron(d.who);
     return h + `<p>This is ${NAME[d.who]}'s door. Only ${NAME[d.who]} can solve it, but ${he} needs your countersign to clear it.</p>
@@ -152,7 +156,9 @@ function viewDoor(d) {
   const c = d.content;
   h += `<div class="puzzle">${c.both || ''}${c[me] ? (isSplit(d) ? `<div class="kicker" style="margin-top:14px">Your half (${NAME[them]} has the other)</div>` : '') + c[me] : ''}</div>`;
   if (st === 'solved') {
-    if (d.reward) h += `<div class="card green"><div class="kicker">Evidence</div>${d.reward}</div>`;
+    h += `<p class="answer" data-answer>Answer: <b>${esc(d.shown)}</b></p>`;
+    h += d.reward ? `<div class="card green"><div class="kicker">Evidence</div>${d.reward}</div>`
+      : `<p class="muted" data-noevidence>${d.bonus ? 'No evidence: this bonus door is just for fun.' : 'No evidence yet: the next door has it.'}</p>`;
     h += S.doors[d.id].via === 'partner' ? `<p class="muted">Synced from ${NAME[them]}'s phone.</p>`
       : `<div class="card red"><div class="kicker">Sync code: show ${NAME[them]}</div><div class="bigcode" data-sync>${CODES[d.id].sync}</div>
          <p class="muted">${NAME[them]} types this in <b>Codes</b> to mark door ${esc(d.id)} solved on ${their} phone.</p></div>`;
@@ -173,7 +179,7 @@ function viewDoor(d) {
 }
 function viewCode() {
   return `${header()}<h2>Codes</h2><p>Type any code here:</p>
-    <ul><li>a 4-letter <b>sync code</b> from the other phone, to mark that door solved here too;</li><li>any other number you've found.</li></ul>
+    <ul><li>a 4-character <b>sync code</b> from the other phone, to mark that door solved here too;</li><li>any other number you've found.</li></ul>
     <form id="codef">${field('codein', 'class="code" maxlength="30" placeholder="····" aria-label="Code"')}<button>Enter code</button><p class="msg" id="codemsg"></p></form>
     <p class="muted" style="font-size:15px">Sync codes never use 0, O, 1 or I.</p>${tabs('code')}`;
 }
@@ -388,7 +394,12 @@ async function boot() {
   document.addEventListener('submit', onSubmit);
   document.addEventListener('input', onInput);
   window.addEventListener('hashchange', render);
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+  if ('serviceWorker' in navigator) {
+    // a new build's service worker takes over at once; reload so this phone runs it (progress lives in localStorage)
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !ui.reloading) { ui.reloading = true; location.reload(); } });
+    navigator.serviceWorker.register('sw.js').catch(() => { });
+  }
   if (!(window.crypto && crypto.subtle)) { $('#app').innerHTML = '<p class="boot">Open this from its https:// link.</p>'; return; }
   try { BOX = await (await fetch('content.enc.json')).json(); }
   catch (e) { $('#app').innerHTML = '<p class="boot">Could not load the case file. Open the app once with internet; after that it works offline.</p>'; return; }
