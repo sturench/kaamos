@@ -1,6 +1,6 @@
 'use strict';
 // The Red Nose Case: offline two-phone puzzle app. No network needed after the first load.
-const BUILD = '20261225-083252';
+const BUILD = '20261225-085927';
 const LS = 'rnc.state.v1';
 const ALPHA = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // no 0/O, no 1/I
 const NAME = { joseph: 'Joseph', piper: 'Piper' };
